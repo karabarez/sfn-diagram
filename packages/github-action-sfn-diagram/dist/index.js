@@ -77004,6 +77004,7 @@ function reservedIdsFor(id, definition, name) {
   }
   return reserved;
 }
+var MARKER_ID_PATTERN = /^([\s\S]*)(__(?:branch\d+__end|iterator__end|itemreader|resultwriter))$/;
 function buildIdResolver(params) {
   const { definition } = params;
   const scopesByName = /* @__PURE__ */ new Map();
@@ -77033,6 +77034,7 @@ function buildIdResolver(params) {
   const assigned = /* @__PURE__ */ new Map();
   const idsByName = /* @__PURE__ */ new Map();
   const taken = /* @__PURE__ */ new Set();
+  const markerLikeIds = /* @__PURE__ */ new Map();
   let frontier = [{
     definition,
     scope: ""
@@ -77048,12 +77050,20 @@ function buildIdResolver(params) {
     for (const frame of frontier) {
       const assign = (name) => {
         const candidate = candidateId(frame.scope, name);
-        const isFree = (id2) => !taken.has(id2) && !levelMarkers.has(id2) && !reservedIdsFor(id2, frame.definition, name).some((marker) => taken.has(marker));
+        const ownSuffixes = new Set(reservedIdsFor("", frame.definition, name));
+        const isFree = (id2) => !taken.has(id2) && !levelMarkers.has(id2) && !markerLikeIds.get(id2)?.some((suffix) => ownSuffixes.has(suffix));
         let id = candidate;
         for (let suffix = 2; !isFree(id); suffix++) id = `${candidate}${SCOPE_SEPARATOR}${suffix}`;
         assigned.set(assignmentKey(frame.scope, name), id);
         idsByName.set(name, [...idsByName.get(name) ?? [], id]);
         taken.add(id);
+        const markerMatch = MARKER_ID_PATTERN.exec(id);
+        if (markerMatch) {
+          const [, containerId, suffix] = markerMatch;
+          const suffixes = markerLikeIds.get(containerId);
+          if (suffixes) suffixes.push(suffix);
+          else markerLikeIds.set(containerId, [suffix]);
+        }
         return id;
       };
       const isClean = (name) => replaceXmlForbiddenChars(name) === name;

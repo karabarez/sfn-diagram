@@ -90,6 +90,9 @@ function reservedIdsFor(id: string, definition: AslDefinition, name: string): st
     return reserved;
 }
 
+/** An id shaped like a marker or satellite: the container id it would belong to, then the suffix. */
+const MARKER_ID_PATTERN = /^([\s\S]*)(__(?:branch\d+__end|iterator__end|itemreader|resultwriter))$/;
+
 /**
  * Index a definition's state names and hand back a resolver that turns each one into a
  * node id, unique across the whole graph.
@@ -177,6 +180,10 @@ export function buildIdResolver(params: BuildIdResolverParams): IdResolver {
     // name may itself contain the separator, so they cannot be split back apart.
     const idsByName = new Map<string, string[]>();
     const taken = new Set<string>();
+    // State ids shaped like a marker, as container id -> marker suffixes. Looking a
+    // container up here costs the same however many branches it has; building all of its
+    // markers for every id it tries is quadratic on a crafted definition.
+    const markerLikeIds = new Map<string, string[]>();
     let frontier: Array<{ definition: AslDefinition; scope: ScopePath }> = [
         { definition, scope: '' },
     ];
@@ -206,12 +213,13 @@ export function buildIdResolver(params: BuildIdResolverParams): IdResolver {
         for (const frame of frontier) {
             const assign = (name: string): string => {
                 const candidate = candidateId(frame.scope, name);
+                const ownSuffixes = new Set(reservedIdsFor('', frame.definition, name));
                 // A container also moves aside when one of its markers is taken, since the
                 // extractor builds those from the container's id and cannot change them.
                 const isFree = (id: string): boolean =>
                     !taken.has(id) &&
                     !levelMarkers.has(id) &&
-                    !reservedIdsFor(id, frame.definition, name).some((marker) => taken.has(marker));
+                    !markerLikeIds.get(id)?.some((suffix) => ownSuffixes.has(suffix));
 
                 let id = candidate;
                 for (let suffix = 2; !isFree(id); suffix++) {
@@ -221,6 +229,13 @@ export function buildIdResolver(params: BuildIdResolverParams): IdResolver {
                 assigned.set(assignmentKey(frame.scope, name), id);
                 idsByName.set(name, [...(idsByName.get(name) ?? []), id]);
                 taken.add(id);
+                const markerMatch = MARKER_ID_PATTERN.exec(id);
+                if (markerMatch) {
+                    const [, containerId, suffix] = markerMatch;
+                    const suffixes = markerLikeIds.get(containerId);
+                    if (suffixes) suffixes.push(suffix);
+                    else markerLikeIds.set(containerId, [suffix]);
+                }
                 return id;
             };
 
