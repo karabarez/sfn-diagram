@@ -85,6 +85,13 @@ function transitionTargets(state: Record<string, unknown>): string[] {
 
 const isNonEmptyString = (value: unknown): value is string => typeof value === 'string' && value !== '';
 
+/**
+ * Whether a value holds a placeholder that is filled in before Step Functions sees it:
+ * `${…}` from a template or Terraform, or the `<Ref:Id>` / `<Res.Attr>` that stands in
+ * for a CloudFormation intrinsic. The real value, and so its type, is unknown.
+ */
+const isPlaceholder = (value: unknown): boolean => typeof value === 'string' && /\$\{|<[^<>]+>/.test(value);
+
 /** Parameters for {@link findRetryCatchFaults}. */
 interface FindRetryCatchFaultsParams {
     /** The `Retry` or `Catch` array of one state. */
@@ -119,7 +126,9 @@ function findRetryCatchFaults(params: FindRetryCatchFaultsParams): RetryCatchFau
         }
 
         const { ErrorEquals: errorEquals, ...rest } = entry as Record<string, unknown>;
-        if (!Array.isArray(errorEquals) || errorEquals.length === 0) {
+        if (isPlaceholder(errorEquals)) {
+            // May well be a list once it is filled in.
+        } else if (!Array.isArray(errorEquals) || errorEquals.length === 0) {
             faults.push({
                 path: errorEquals === undefined ? path : `${path}/ErrorEquals`,
                 text: `${label}.ErrorEquals must be a non-empty array of error names`,
@@ -141,9 +150,7 @@ function findRetryCatchFaults(params: FindRetryCatchFaultsParams): RetryCatchFau
             faults.push({ path: `${path}/${numberField}`, text: `${label}.${numberField} must be a number` });
         }
         const jitter = rest.JitterStrategy;
-        // `${…}` is a template placeholder, filled in before Step Functions sees it.
-        const isPlaceholder = typeof jitter === 'string' && jitter.includes('${');
-        if (jitter !== undefined && jitter !== 'FULL' && jitter !== 'NONE' && !isPlaceholder) {
+        if (jitter !== undefined && jitter !== 'FULL' && jitter !== 'NONE' && !isPlaceholder(jitter)) {
             faults.push({ path: `${path}/JitterStrategy`, text: `${label}.JitterStrategy must be "FULL" or "NONE"` });
         }
     }
@@ -358,7 +365,7 @@ function lintScope(context: ScopeContext, diagnostics: LintDiagnostic[]): void {
  * | `fail-conflicting-fields` | error | a Fail sets both `Error` and `ErrorPath`, or both `Cause` and `CausePath` |
  * | `state-name-too-long` | error | a state name is longer than 80 characters (counted in Unicode code points) |
  * | `unsupported-retry-catch` | error | `Retry` / `Catch` on a Pass, Wait, Choice, Succeed or Fail state |
- * | `invalid-retry-field` | warning | a `Retry[]` entry is an array, or its `ErrorEquals`, `MaxAttempts`, `IntervalSeconds`, `BackoffRate`, `MaxDelaySeconds` or `JitterStrategy` has a value Step Functions rejects |
+ * | `invalid-retry-field` | warning | a `Retry[]` entry is an array, its `ErrorEquals`, `MaxAttempts`, `IntervalSeconds`, `BackoffRate` or `MaxDelaySeconds` has the wrong type, or its `JitterStrategy` is not `FULL` or `NONE` |
  * | `invalid-catch-field` | warning | a `Catch[]` entry is an array, or its `ErrorEquals` is not a non-empty array of non-empty strings |
  * | `query-language-mismatch` | error | a JSONPath-only field (`InputPath`, `Parameters`, `ResultPath`, …) in a JSONata state, or `Arguments` / `Output` / `Items` in a JSONPath state, judged by the resolved `QueryLanguage` |
  *

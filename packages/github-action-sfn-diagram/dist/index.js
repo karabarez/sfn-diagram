@@ -79640,6 +79640,7 @@ function transitionTargets(state2) {
   return targets;
 }
 var isNonEmptyString = (value) => typeof value === "string" && value !== "";
+var isPlaceholder = (value) => typeof value === "string" && /\$\{|<[^<>]+>/.test(value);
 function findRetryCatchFaults(params) {
   const { entries, field } = params;
   const faults = [];
@@ -79655,7 +79656,8 @@ function findRetryCatchFaults(params) {
       continue;
     }
     const { ErrorEquals: errorEquals, ...rest } = entry;
-    if (!Array.isArray(errorEquals) || errorEquals.length === 0) faults.push({
+    if (isPlaceholder(errorEquals)) {
+    } else if (!Array.isArray(errorEquals) || errorEquals.length === 0) faults.push({
       path: errorEquals === void 0 ? path2 : `${path2}/ErrorEquals`,
       text: `${label}.ErrorEquals must be a non-empty array of error names`
     });
@@ -79676,8 +79678,7 @@ function findRetryCatchFaults(params) {
       });
     }
     const jitter = rest.JitterStrategy;
-    const isPlaceholder = typeof jitter === "string" && jitter.includes("${");
-    if (jitter !== void 0 && jitter !== "FULL" && jitter !== "NONE" && !isPlaceholder) faults.push({
+    if (jitter !== void 0 && jitter !== "FULL" && jitter !== "NONE" && !isPlaceholder(jitter)) faults.push({
       path: `${path2}/JitterStrategy`,
       text: `${label}.JitterStrategy must be "FULL" or "NONE"`
     });

@@ -372,10 +372,20 @@ describe('lintAsl', () => {
                     { code: 'invalid-retry-field', path: '/States/T/Retry/1/JitterStrategy' },
                 ]);
             }
-            for (const value of ['FULL', 'NONE', '${Jitter}']) {
+            for (const value of ['FULL', 'NONE', '${Jitter}', '<Ref:Jitter>', '<Config.Jitter>']) {
                 expect(lintEntry('Retry', { ErrorEquals: errorEquals, JitterStrategy: value })).toEqual([]);
             }
         });
+
+        it.each(['${var.retryable_errors}', '<Ref:RetryableErrors>', '<Config.Errors>'])(
+            'accepts the placeholder %s as ErrorEquals',
+            (placeholder) => {
+                for (const value of [placeholder, [placeholder]]) {
+                    expect(lintEntry('Retry', { ErrorEquals: value })).toEqual([]);
+                    expect(lintEntry('Catch', { ErrorEquals: value, Next: 'H' })).toEqual([]);
+                }
+            }
+        );
 
         it('leaves a state type that cannot retry to unsupported-retry-catch', () => {
             const diagnostics = lintAsl({
